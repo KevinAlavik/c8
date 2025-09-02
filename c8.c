@@ -52,6 +52,28 @@ static uint8_t sprites[16][5] = {
     /* "E" */ {0xF0, 0x80, 0xF0, 0x80, 0xF0},
     /* "F" */ {0xF0, 0x80, 0xF0, 0x80, 0x80}};
 
+void dump_chip(const struct c8* chip) {
+    printf("=== CHIP-8 State Dump ===\n");
+    printf("PC: 0x%03X  SP: 0x%02X  I: 0x%03X  DT: %u  ST: %u\n", chip->pc,
+           chip->sp, chip->i, chip->dt, chip->st);
+
+    printf("V Registers:\n");
+    for (int i = 0; i < 16; ++i) {
+        printf("V%X: 0x%02X  ", i, chip->v[i]);
+        if (i % 8 == 7)
+            printf("\n");
+    }
+
+    printf("Memory [0x000-0x1FF]:\n");
+    for (int i = 0; i < 512; ++i) {
+        printf("%02X ", chip->memory[i]);
+        if ((i + 1) % 16 == 0)
+            printf("\n");
+    }
+
+    printf("=========================\n");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr, "Usage: %s <rom>\n", argv[0]);
@@ -77,25 +99,32 @@ int main(int argc, char** argv) {
     chip.pc = ROM_START;
 
     while (chip.pc < ROM_START + size) {
-        chip.pc = ROM_START;
-        while (chip.pc < ROM_START + size) {
-            uint16_t opcode =
-                (chip.memory[chip.pc] << 8) | chip.memory[chip.pc + 1];
-            chip.pc += 2;
+        uint16_t opcode =
+            (chip.memory[chip.pc] << 8) | chip.memory[chip.pc + 1];
+        chip.pc += 2;
 
-            // Handle opcodes based on first nibble
-            switch (opcode & 0xF000) {
-            case 0x0000:
-                switch (opcode) {
-                default:
-                    printf("info: SYS (ignored) -> 0x%03X\n", opcode & 0x0FFF);
-                }
+        // Handle opcodes based on first nibble
+        switch (opcode & 0xF000) {
+        case 0x0000:
+            switch (opcode) {
+            case 0x00E0:
+                printf("info: CLS (ignored): Unimplemented\n");
                 break;
             default:
-                printf("Unhandled opcode: 0x%04X\n", opcode);
-                break;
+                printf("info: SYS (ignored) -> 0x%03X\n", opcode & 0x0FFF);
             }
+            break;
+        case 0x6000:                            // LD Vx, byte
+            uint8_t x = (opcode & 0x0F00) >> 8; // second nibble = register
+            uint8_t kk = opcode & 0x00FF;       // last byte = immediate value
+            chip.v[x] = kk;
+            printf("LD V%X, 0x%02X\n", x, kk);
+            break;
+        default:
+            printf("Unhandled opcode: 0x%04X\n", opcode);
+            break;
         }
     }
-    return 0;
+
+    dump_chip(&chip);
 }
