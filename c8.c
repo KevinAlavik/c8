@@ -62,10 +62,10 @@ void handle_opcode(struct c8* chip, uint16_t opcode) {
                     chip->framebuffer[x][y] = 0;
                 }
             }
-            printf("CLS");
+            printf("CLS\n");
             break;
         case 0x00EE: // 00EE - RET
-            printf("RET");
+            printf("RET\n");
             chip->pc = chip->stack[--chip->sp];
             break;
         default:
@@ -205,16 +205,16 @@ void handle_opcode(struct c8* chip, uint16_t opcode) {
 
         for (uint8_t row = 0; row < n && (vy + row) < DISPLAY_YS; ++row) {
             if (chip->i + row >= MEMORY_SIZE)
-                break; // Prevent memory overrun
+                break;
             uint8_t sprite_byte = chip->memory[chip->i + row];
             for (uint8_t col = 0; col < 8 && (vx + col) < DISPLAY_XS; ++col) {
-                if ((sprite_byte & (0x80 >> col)) != 0) { // check bit
+                if ((sprite_byte & (0x80 >> col)) != 0) {
                     uint8_t px = (vx + col) % DISPLAY_XS;
                     uint8_t py = (vy + row) % DISPLAY_YS;
                     if (chip->framebuffer[px][py] == 1) {
-                        chip->v[0xF] = 1; // collision detected
+                        chip->v[0xF] = 1;
                     }
-                    chip->framebuffer[px][py] ^= 1; // flip pixel
+                    chip->framebuffer[px][py] ^= 1;
                 }
             }
         }
@@ -507,6 +507,7 @@ int main(int argc, char** argv) {
         SDL_Delay(1);
     }
 
+    dump_chip(&chip);
     SDL_CloseAudioDevice(audio_dev);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
