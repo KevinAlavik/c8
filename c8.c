@@ -485,8 +485,6 @@ int main(int argc, char** argv) {
     const float ms_per_cycle = 1000.0f / CPU_HZ;
 
     uint32_t last_timer_tick = 0;
-    uint32_t last_frame_tick = 0;
-    const uint32_t frame_delay = 1000 / 60; // 60 FPS
 
     SDL_Texture* fb_tex =
         SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB888,
@@ -525,23 +523,18 @@ int main(int argc, char** argv) {
             beep_on = chip.st > 0;
         }
 
-        if (now - last_frame_tick >= frame_delay) {
-            uint32_t pixels[DISPLAY_XS * DISPLAY_YS];
-            for (int y = 0; y < DISPLAY_YS; y++) {
-                for (int x = 0; x < DISPLAY_XS; x++) {
-                    pixels[y * DISPLAY_XS + x] =
-                        chip.framebuffer[x][y] ? 0xFFFFFFFF : 0x00000000;
-                }
+        uint32_t pixels[DISPLAY_XS * DISPLAY_YS];
+        for (int y = 0; y < DISPLAY_YS; y++) {
+            for (int x = 0; x < DISPLAY_XS; x++) {
+                pixels[y * DISPLAY_XS + x] =
+                    chip.framebuffer[x][y] ? 0xFFFFFFFF : 0x00000000;
             }
-
-            SDL_UpdateTexture(fb_tex, NULL, pixels,
-                              DISPLAY_XS * sizeof(uint32_t));
-            SDL_RenderClear(renderer);
-            SDL_RenderCopy(renderer, fb_tex, NULL, NULL);
-            SDL_RenderPresent(renderer);
-
-            last_frame_tick = now;
         }
+
+        SDL_UpdateTexture(fb_tex, NULL, pixels, DISPLAY_XS * sizeof(uint32_t));
+        SDL_RenderClear(renderer);
+        SDL_RenderCopy(renderer, fb_tex, NULL, NULL);
+        SDL_RenderPresent(renderer);
     }
 
     dump_chip(&chip);
