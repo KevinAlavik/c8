@@ -45,6 +45,24 @@ struct c8 {
     uint8_t key[16];                 // key[i] = 0 (up) or 1 (down)
 };
 
+static uint8_t sprites[16][5] = {
+    /* "0" */ {0xF0, 0x90, 0x90, 0x90, 0xF0},
+    /* "1" */ {0x20, 0x60, 0x20, 0x20, 0x70},
+    /* "2" */ {0xF0, 0x10, 0xF0, 0x80, 0xF0},
+    /* "3" */ {0xF0, 0x10, 0xF0, 0x10, 0xF0},
+    /* "4" */ {0x90, 0x90, 0xF0, 0x10, 0x10},
+    /* "5" */ {0xF0, 0x80, 0xF0, 0x10, 0xF0},
+    /* "6" */ {0xF0, 0x80, 0xF0, 0x90, 0xF0},
+    /* "7" */ {0xF0, 0x10, 0x20, 0x40, 0x40},
+    /* "8" */ {0xF0, 0x90, 0xF0, 0x90, 0xF0},
+    /* "9" */ {0xF0, 0x90, 0xF0, 0x10, 0xF0},
+    /* "A" */ {0xF0, 0x90, 0xF0, 0x90, 0x90},
+    /* "B" */ {0xE0, 0x90, 0xE0, 0x90, 0xE0},
+    /* "C" */ {0xF0, 0x80, 0x80, 0x80, 0xF0},
+    /* "D" */ {0xE0, 0x90, 0x90, 0x90, 0xE0},
+    /* "E" */ {0xF0, 0x80, 0xF0, 0x80, 0xF0},
+    /* "F" */ {0xF0, 0x80, 0xF0, 0x80, 0x80}};
+
 void handle_opcode(struct c8* chip, uint16_t opcode) {
     uint16_t nnn = 0;
     uint8_t x = 0;
@@ -424,6 +442,11 @@ int main(int argc, char** argv) {
     }
 
     struct c8 chip = {0};
+    uint8_t a = 0;
+    for (int i = 0; i < 16; i++) {
+        memcpy(&(chip.memory)[a], sprites[i], 5);
+        a += 5;
+    }
     FILE* f = fopen(argv[1], "rb");
     if (!f) {
         perror("ROM open failed");
@@ -471,6 +494,17 @@ int main(int argc, char** argv) {
 
     int running = 1;
     while (running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT)
+                running = 0;
+            else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+                uint8_t k = sdl_keymap(event.key.keysym.sym);
+                if (k != 0xFF)
+                    chip.key[k] = event.type == SDL_KEYDOWN;
+            }
+        }
+
         uint32_t now = SDL_GetTicks();
         float delta_ms = now - last_time;
         last_time = now;
@@ -507,17 +541,6 @@ int main(int argc, char** argv) {
             SDL_RenderPresent(renderer);
 
             last_frame_tick = now;
-        }
-
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT)
-                running = 0;
-            else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
-                uint8_t k = sdl_keymap(event.key.keysym.sym);
-                if (k != 0xFF)
-                    chip.key[k] = event.type == SDL_KEYDOWN;
-            }
         }
     }
 
