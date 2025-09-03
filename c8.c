@@ -9,7 +9,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CPU_HZ 300
 #define MEMORY_SIZE 4096
 #define ROM_START 0x200
 #define DISPLAY_XS 64 // Display width
@@ -121,7 +120,7 @@ void handle_opcode(struct c8* chip, uint16_t opcode) {
         y = GET_NIBBLE(opcode, 4);
         uint8_t kind = GET_NIBBLE(
             opcode,
-            2); // 8xyN, where N is "kind" (0, 1, 2, 3, 4, 5, 6, 7, E)
+            0); // 8xyN, where N is "kind" (0, 1, 2, 3, 4, 5, 6, 7, E)
         switch (kind) {
         case 0: // 8xy0 - LD Vx, Vy
             chip->v[x] = chip->v[y];
@@ -302,7 +301,6 @@ void handle_opcode(struct c8* chip, uint16_t opcode) {
             printf("LD V0..V%X, [I]\n", x);
             break;
         default:
-            printf("Unhandled Fx instruction: Fx%02X\n", last);
             break;
         }
     } break;
@@ -373,23 +371,29 @@ static uint8_t sdl_keymap(SDL_Keycode key) {
     }
 }
 
-void draw_framebuffer(SDL_Renderer* renderer, struct c8* chip) {
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderClear(renderer);
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-    for (int y = 0; y < DISPLAY_YS; y++) {
-        for (int x = 0; x < DISPLAY_XS; x++) {
-            if (chip->framebuffer[x][y]) {
-                SDL_Rect r = {x * SCALE, y * SCALE, SCALE, SCALE};
-                SDL_RenderFillRect(renderer, &r);
-            }
-        }
-    }
-    SDL_RenderPresent(renderer);
-}
-
 static int beep_on = 0;
 static SDL_mutex* fb_mutex = NULL;
+static SDL_Texture* fb_tex = NULL;
+
+void draw_framebuffer(SDL_Renderer* renderer, SDL_Texture* tex,
+                      struct c8* chip) {
+    if (fb_tex == NULL)
+        fb_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB888,
+                                   SDL_TEXTUREACCESS_STREAMING, DISPLAY_XS,
+                                   DISPLAY_YS);
+    uint32_t pixels[DISPLAY_XS * DISPLAY_YS];
+    for (int y = 0; y < DISPLAY_YS; y++) {
+        for (int x = 0; x < DISPLAY_XS; x++) {
+            pixels[y * DISPLAY_XS + x] =
+                chip->framebuffer[x][y] ? 0xFFFFFFFF : 0x00000000;
+        }
+    }
+    SDL_UpdateTexture(tex, NULL, pixels, DISPLAY_XS * sizeof(uint32_t));
+
+    SDL_RenderClear(renderer);
+    SDL_RenderCopy(renderer, tex, NULL, NULL);
+    SDL_RenderPresent(renderer);
+}
 
 void audio_callback(void* userdata, Uint8* stream, int len) {
     int16_t* buf = (int16_t*)stream;
@@ -402,28 +406,6 @@ void cpu_step(struct c8* chip) {
         (chip->memory[chip->pc] << 8) | chip->memory[chip->pc + 1];
     chip->pc += 2;
     handle_opcode(chip, opcode);
-}
-
-int render_thread(void* data) {
-    struct c8* chip = (struct c8*)data;
-    SDL_Window* window = SDL_CreateWindow(
-        "CHIP-8 Emulator", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        DISPLAY_XS * SCALE, DISPLAY_YS * SCALE, SDL_WINDOW_SHOWN);
-    SDL_Renderer* renderer =
-        SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
-
-    uint32_t last_frame = SDL_GetTicks();
-    while (1) {
-        uint32_t now = SDL_GetTicks();
-        if (now - last_frame >= 1000 / 60) {
-            SDL_LockMutex(fb_mutex);
-            draw_framebuffer(renderer, chip);
-            SDL_UnlockMutex(fb_mutex);
-            last_frame = now;
-        }
-        SDL_Delay(1);
-    }
-    return 0;
 }
 
 int main(int argc, char** argv) {
@@ -451,6 +433,7 @@ int main(int argc, char** argv) {
     SDL_Window* window = SDL_CreateWindow(
         "c8 emulator", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         DISPLAY_XS * SCALE, DISPLAY_YS * SCALE, SDL_WINDOW_SHOWN);
+
     SDL_Renderer* renderer =
         SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
 
@@ -464,51 +447,74 @@ int main(int argc, char** argv) {
     SDL_AudioDeviceID audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     SDL_PauseAudioDevice(audio_dev, 0);
 
-    uint32_t last_frame_tick = SDL_GetTicks();
-    const uint32_t frame_ms = 1000 / 60;
-    const uint32_t cycles_per_frame = CPU_HZ / 60;
+#define CPU_HZ 400
+    uint32_t last_time = SDL_GetTicks();
+    uint32_t timer_accumulator = 0;
+    const float ms_per_cycle = 1000.0f / CPU_HZ;
+
+    uint32_t last_timer_tick = 0;
+    uint32_t last_frame_tick = 0;
+    const uint32_t frame_delay = 1000 / 60; // 60 FPS
+
+    SDL_Texture* fb_tex =
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB888,
+                          SDL_TEXTUREACCESS_STREAMING, DISPLAY_XS, DISPLAY_YS);
 
     int running = 1;
     while (running) {
+        uint32_t now = SDL_GetTicks();
+        float delta_ms = now - last_time;
+        last_time = now;
+
+        timer_accumulator += delta_ms;
+        while (timer_accumulator >= ms_per_cycle) {
+            cpu_step(&chip);
+            timer_accumulator -= ms_per_cycle;
+        }
+
+        if (now - last_timer_tick >= 1000 / 60) {
+            if (chip.dt > 0)
+                chip.dt--;
+            if (chip.st > 0)
+                chip.st--;
+            last_timer_tick = now;
+
+            beep_on = chip.st > 0;
+        }
+
+        if (now - last_frame_tick >= frame_delay) {
+            uint32_t pixels[DISPLAY_XS * DISPLAY_YS];
+            for (int y = 0; y < DISPLAY_YS; y++) {
+                for (int x = 0; x < DISPLAY_XS; x++) {
+                    pixels[y * DISPLAY_XS + x] =
+                        chip.framebuffer[x][y] ? 0xFFFFFFFF : 0x00000000;
+                }
+            }
+
+            SDL_UpdateTexture(fb_tex, NULL, pixels,
+                              DISPLAY_XS * sizeof(uint32_t));
+            SDL_RenderClear(renderer);
+            SDL_RenderCopy(renderer, fb_tex, NULL, NULL);
+            SDL_RenderPresent(renderer);
+
+            last_frame_tick = now;
+        }
+
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT)
                 running = 0;
-            else if (event.type == SDL_KEYDOWN) {
+            else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
                 uint8_t k = sdl_keymap(event.key.keysym.sym);
                 if (k != 0xFF)
-                    chip.key[k] = 1;
-            } else if (event.type == SDL_KEYUP) {
-                uint8_t k = sdl_keymap(event.key.keysym.sym);
-                if (k != 0xFF)
-                    chip.key[k] = 0;
+                    chip.key[k] = event.type == SDL_KEYDOWN;
             }
         }
-
-        uint32_t now = SDL_GetTicks();
-        if (now - last_frame_tick >= frame_ms) {
-            for (int i = 0; i < cycles_per_frame; i++) {
-                cpu_step(&chip);
-            }
-
-            if (chip.dt > 0)
-                chip.dt--;
-            if (chip.st > 0) {
-                chip.st--;
-                beep_on = 1;
-            } else {
-                beep_on = 0;
-            }
-
-            draw_framebuffer(renderer, &chip);
-            last_frame_tick = now;
-        }
-
-        SDL_Delay(1);
     }
 
     dump_chip(&chip);
     SDL_CloseAudioDevice(audio_dev);
+    SDL_DestroyTexture(fb_tex);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
