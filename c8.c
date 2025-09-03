@@ -397,8 +397,17 @@ void draw_framebuffer(SDL_Renderer* renderer, SDL_Texture* tex,
 
 void audio_callback(void* userdata, Uint8* stream, int len) {
     int16_t* buf = (int16_t*)stream;
-    for (int i = 0; i < len / 2; i++)
-        buf[i] = beep_on ? 3000 : 0;
+    static uint32_t sample_counter = 0;
+    const uint32_t samples_per_half_cycle = 44100 / 440 / 2;
+    for (int i = 0; i < len / 2; i++) {
+        if (beep_on) {
+            buf[i] =
+                ((sample_counter / samples_per_half_cycle) % 2) ? 3000 : -3000;
+        } else {
+            buf[i] = 0;
+        }
+        sample_counter++;
+    }
 }
 
 void cpu_step(struct c8* chip) {
