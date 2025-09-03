@@ -174,6 +174,10 @@ void handle_opcode(struct c8* chip, uint16_t opcode) {
             break;
         }
         break;
+    case 0x9000: // 9xy0 - SNE Vx, Vy
+        x = GET_NIBBLE(opcode, 8);
+        y = GET_NIBBLE(opcode, 4);
+        break;
     default:
         printf("Unhandled opcode: 0x%04X\n", opcode);
         break;
